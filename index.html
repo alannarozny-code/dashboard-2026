@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Dashboard">
+<meta name="robots" content="noindex, nofollow">
+<title>Dashboard</title>
+
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- Password gate -->
+<div class="gate" id="gate" style="display:none">
+  <div class="gate__box">
+    <div class="gate__title">§ dostęp prywatny</div>
+    <div class="gate__heading">Raport chroniony</div>
+    <div class="gate__sub">
+      Ten dokument zawiera dane osobowe. Wprowadź hasło żeby kontynuować.
+    </div>
+    <input
+      type="password"
+      id="gate-input"
+      class="gate__input"
+      placeholder="hasło"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+    />
+    <button class="gate__btn" id="gate-btn">Wejdź</button>
+    <div class="gate__hint mono">Enter · aby zatwierdzić</div>
+  </div>
+</div>
+
+<!-- Main app (domyślnie ukryte przed autoryzacją) -->
+<div class="wrap" id="app" style="visibility:hidden">
+
+  <!-- HERO -->
+  <header class="hero">
+    <div class="hero__meta">Raport · Sem II · kl. 1F</div>
+    <h1 class="hero__name">Uczeń</h1>
+    <div class="hero__sub">Dashboard analityczny · analiza 23.04.2026</div>
+    <div class="hero__countdown">
+      <span>do końca roku</span>
+      <strong class="mono">64 dni</strong>
+    </div>
+  </header>
+
+  <!-- STATS -->
+  <div class="stats">
+    <div class="stat">
+      <div class="stat__label">Średnia ogólna</div>
+      <div class="stat__value mono">3.24</div>
+      <div class="stat__sub">Sem II aktualna</div>
+    </div>
+    <div class="stat stat--danger">
+      <div class="stat__label">Zagrożonych</div>
+      <div class="stat__value mono">5</div>
+      <div class="stat__sub">Ryzyko ndst</div>
+    </div>
+    <div class="stat">
+      <div class="stat__label">Frekwencja</div>
+      <div class="stat__value mono">89.4<span style="font-size:0.6em">%</span></div>
+      <div class="stat__sub">90 spóźnień</div>
+    </div>
+    <div class="stat stat--warning">
+      <div class="stat__label">Sprawdziany</div>
+      <div class="stat__value mono">5</div>
+      <div class="stat__sub">do 11.05</div>
+    </div>
+  </div>
+
+  <!-- §01 TREND -->
+  <section>
+    <div class="sect-head">
+      <div class="sect-head__num">§ 01</div>
+      <h2 class="sect-head__title">Co się stało w styczniu</h2>
+      <p class="sect-head__sub">Zmiana średniej między semestrem I a II. Czerwone = spadki, zielone = wzrosty.</p>
+    </div>
+
+    <div class="trend-chart">
+      <canvas id="trend-chart"></canvas>
+    </div>
+
+    <div class="fact-card fact-card--red">
+      <div class="fact-card__label">Największy spadek</div>
+      <div class="fact-card__value mono">−1.44</div>
+      <div class="fact-card__title">Informatyka</div>
+      <div class="fact-card__change mono">3.11 → 1.67</div>
+      <div class="fact-card__desc">W technikum informatycznym to przedmiot-matka. Sam przedmiot się nie zmienił — zmieniło się coś innego.</div>
+    </div>
+
+    <div class="fact-card fact-card--green">
+      <div class="fact-card__label">Największy wzrost</div>
+      <div class="fact-card__value mono">+0.94</div>
+      <div class="fact-card__title">Administracja sys. oper.</div>
+      <div class="fact-card__change mono">2.64 → 3.58</div>
+      <div class="fact-card__desc">Razem z UTK (+0.72) i sieciami (+0.57) — przedmioty zawodowe w górę. Jak się skupiasz, potrafisz.</div>
+    </div>
+  </section>
+
+  <!-- §02 SEM II -->
+  <section>
+    <div class="sect-head">
+      <div class="sect-head__num">§ 02</div>
+      <h2 class="sect-head__title">Gdzie jesteś teraz</h2>
+      <p class="sect-head__sub">Aktualne średnie sem II, od najgorszej do najlepszej.</p>
+    </div>
+
+    <div class="sem2-chart">
+      <canvas id="sem2-chart"></canvas>
+    </div>
+
+    <div class="legend mono">
+      <div class="l-red">&lt; 1.75 · ndst</div>
+      <div class="l-orange">1.75–2.5 · dop</div>
+      <div class="l-yellow">2.5–3.5 · dst</div>
+      <div class="l-lime">3.5–4.5 · db</div>
+      <div class="l-green">&gt; 4.5 · bdb</div>
+    </div>
+  </section>
+
+  <!-- §03 SUBJECTS -->
+  <section>
+    <div class="sect-head">
+      <div class="sect-head__num">§ 03</div>
+      <h2 class="sect-head__title">Pięć przedmiotów do ratowania</h2>
+      <p class="sect-head__sub">Oceny, wykres, prognoza końcowa i symulator. Kliknij w zakładki.</p>
+    </div>
+
+    <div id="subjects-container"></div>
+  </section>
+
+  <!-- §04 PRIORITIES -->
+  <section>
+    <div class="sect-head">
+      <div class="sect-head__num">§ 04</div>
+      <h2 class="sect-head__title">Kolejność działań</h2>
+      <p class="sect-head__sub">Od największej wygranej do najmniejszej.</p>
+    </div>
+
+    <div id="priorities-container"></div>
+  </section>
+
+  <!-- §05 CALENDAR -->
+  <section>
+    <div class="sect-head">
+      <div class="sect-head__num">§ 05</div>
+      <h2 class="sect-head__title">To co przed tobą</h2>
+      <p class="sect-head__sub">Nadchodzące sprawdziany i prace klasowe.</p>
+    </div>
+
+    <div class="cal-grid" id="calendar-container"></div>
+  </section>
+
+  <!-- §06 FREQUENCY -->
+  <section>
+    <div class="sect-head">
+      <div class="sect-head__num">§ 06</div>
+      <h2 class="sect-head__title">Frekwencja</h2>
+      <p class="sect-head__sub">Problem to nie nieobecności tylko spóźnienia.</p>
+    </div>
+
+    <div class="freq-stats">
+      <div class="freq-stat freq-stat--good">
+        <div class="freq-stat__label">Obecności</div>
+        <div class="freq-stat__value mono">862</div>
+        <div class="freq-stat__sub">89.4%</div>
+      </div>
+      <div class="freq-stat freq-stat--warn">
+        <div class="freq-stat__label">Spóźnień</div>
+        <div class="freq-stat__value mono">90</div>
+        <div class="freq-stat__sub">9.3%</div>
+      </div>
+      <div class="freq-stat">
+        <div class="freq-stat__label">Nieob.</div>
+        <div class="freq-stat__value mono">11</div>
+        <div class="freq-stat__sub">1.1%</div>
+      </div>
+    </div>
+
+    <div class="freq-comment">
+      <div class="freq-comment__label">Komentarz</div>
+      <p>
+        Prawie nie opuszczasz lekcji — to dobre. Ale <strong>90 spóźnień</strong> to też informacja dla
+        nauczycieli. Dobra wiadomość: to <em>najłatwiejsza rzecz do naprawienia</em> — kwestia wyjścia
+        z domu 10 minut wcześniej.
+      </p>
+    </div>
+  </section>
+
+  <!-- §07 MANIFESTO -->
+  <section>
+    <div class="sect-head">
+      <div class="sect-head__num">§ 07</div>
+      <h2 class="sect-head__title">Konkluzja</h2>
+      <p class="sect-head__sub">To, co liczby mówią jasno.</p>
+    </div>
+
+    <div class="manifesto">
+      <div class="manifesto__block">
+        <div class="manifesto__num manifesto__num--1 mono">01</div>
+        <div class="manifesto__label">Nie jesteś słaby</div>
+        <p class="manifesto__desc">Administracja sys. oper.: 2.64 → 3.58. UTK: 4.06 → 4.78. Sieci komputerowe: 4.00 → 4.57. Jak się skupiasz — potrafisz.</p>
+      </div>
+
+      <div class="manifesto__block">
+        <div class="manifesto__num manifesto__num--2 mono">02</div>
+        <div class="manifesto__label">Problem jest konkretny</div>
+        <p class="manifesto__desc">Od stycznia przestałeś dawać z siebie to co dawałeś wcześniej — tylko na przedmiotach ogólnokształcących. To nie głowa. To decyzja, być może podjęta nieświadomie.</p>
+      </div>
+
+      <div class="manifesto__block">
+        <div class="manifesto__num manifesto__num--3 mono">03</div>
+        <div class="manifesto__label">Masz 9 tygodni</div>
+        <p class="manifesto__desc">4 z 5 przedmiotów są matematycznie do uratowania. Otwórz zakładkę "Prognoza" na każdym przedmiocie i zobacz ile potrzebujesz.</p>
+      </div>
+
+      <div class="manifesto__foot">
+        <div class="manifesto__plan">
+          <div class="manifesto__plan-label">Co robimy teraz</div>
+          <ol>
+            <li>Matma była dziś. Czekamy na ocenę — niezależnie jaka, rozmowa z nauczycielem (N1) w piątek</li>
+            <li>Weekend: przygotowanie do sprawdzianu z informatyki (poniedziałek 27.04)</li>
+            <li>Piątek–wtorek: 5 rozmów z nauczycielami</li>
+          </ol>
+        </div>
+
+        <div class="manifesto__plan">
+          <div class="manifesto__plan-label">Następny przegląd</div>
+          <p class="manifesto__desc">
+            Ten sam raport za 2 tygodnie (~7 maja). Zobaczysz co się zmieniło. Jak spadnie liczba
+            czerwonych pasków — wygrywasz. Jak wzrośnie — zmieniamy taktykę.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="mono">
+    Dashboard analityczny · 23.04.2026 · Prywatny
+  </footer>
+
+</div>
+
+<script>
+  // Gate init — app.js i data.js są ładowane dopiero po poprawnym haśle.
+  // Kod inline minimalny, żeby uniknąć latency.
+  (function() {
+    const AUTH_KEY = "dashboard-session-v1";
+    const PASSWORD_HASH = "b508f84ec91e4d4ad20a7d99054b2f1e1b3ab311e45edbd639376ef99b73df60";
+
+    async function sha256(text) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, "0")).join("");
+    }
+
+    function loadApp() {
+      document.getElementById("gate").style.display = "none";
+      document.getElementById("app").style.visibility = "visible";
+      // Załaduj dane i aplikację dopiero teraz
+      const s1 = document.createElement("script");
+      s1.src = "data.js";
+      s1.onload = () => {
+        const s2 = document.createElement("script");
+        s2.src = "app.js";
+        document.body.appendChild(s2);
+      };
+      document.body.appendChild(s1);
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      if (sessionStorage.getItem(AUTH_KEY) === "1") {
+        loadApp();
+        return;
+      }
+
+      const gate = document.getElementById("gate");
+      gate.style.display = "flex";
+      const input = document.getElementById("gate-input");
+      const btn = document.getElementById("gate-btn");
+
+      const tryUnlock = async () => {
+        const candidate = input.value.trim();
+        if (!candidate) return;
+        btn.disabled = true;
+        const hash = await sha256(candidate);
+        if (hash === PASSWORD_HASH) {
+          sessionStorage.setItem(AUTH_KEY, "1");
+          gate.style.opacity = "0";
+          setTimeout(loadApp, 200);
+        } else {
+          input.classList.add("shake");
+          input.value = "";
+          btn.disabled = false;
+          setTimeout(() => input.classList.remove("shake"), 400);
+        }
+      };
+
+      btn.addEventListener("click", tryUnlock);
+      input.addEventListener("keypress", (e) => {
+        if (e.key === "Enter") tryUnlock();
+      });
+      input.focus();
+    });
+  })();
+</script>
+</body>
+</html>
