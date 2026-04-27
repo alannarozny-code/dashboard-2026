@@ -1,11 +1,71 @@
 // ═══════════════════════════════════════════════════════════════════════
 // app.js — logika aplikacji.
-// UWAGA: ten plik jest ładowany DOPIERO po prawidłowej autoryzacji.
-// Gate-logika jest w index.html (inline), data.js też ładuje się po gate.
+// Ładowane DOPIERO po prawidłowej autoryzacji (gate w index.html).
+// data.js już załadowane.
 // ═══════════════════════════════════════════════════════════════════════
 
 // ═══════════════════════════════════════════════════════════════════════
-// HELPERS — matematyka ocen
+// STAN APLIKACJI
+// ═══════════════════════════════════════════════════════════════════════
+
+const STATE = {
+  mode: "s2",   // "s1" | "s2" | "rok"
+};
+
+// Klucz do sredniei dla danego trybu
+function getOkresKey(mode) {
+  return mode === "s1" ? 1 : mode === "s2" ? 2 : "rok";
+}
+
+// Średnia dla przedmiotu w danym trybie
+function getSrednia(przedmiot, mode) {
+  const v = SREDNIE[przedmiot];
+  if (!v) return null;
+  if (mode === "s1") return v[1] ?? null;
+  if (mode === "s2") return v[2] ?? null;
+  // ROK = średnia ważona obu semestrów (jeśli oba są)
+  if (mode === "rok") {
+    if (v[1] != null && v[2] != null) return (v[1] + v[2]) / 2;
+    return v[2] ?? v[1] ?? null;
+  }
+  return null;
+}
+
+// Oceny per tryb
+function getOceny(przedmiot, mode) {
+  if (mode === "s1") return OCENY_S1[przedmiot] || [];
+  if (mode === "s2") return OCENY_S2[przedmiot] || [];
+  // Rok: jedne i drugie razem
+  return [...(OCENY_S1[przedmiot] || []), ...(OCENY_S2[przedmiot] || [])];
+}
+
+// Priorytety per tryb
+function getPriorytety(mode) {
+  if (mode === "s1") return PRIORYTETY_S1 || [];
+  if (mode === "s2") return PRIORYTETY_S2 || [];
+  // Rok: top 5 najgorszych z trybu rok
+  const all = Object.entries(SREDNIE)
+    .map(([p, v]) => ({
+      przedmiot: p,
+      stan: getSrednia(p, "rok"),
+    }))
+    .filter(x => x.stan != null && x.stan < 3.0)
+    .sort((a, b) => a.stan - b.stan)
+    .slice(0, 5)
+    .map((x, i) => ({
+      nr: i + 1,
+      przedmiot: x.przedmiot,
+      stan: Math.round(x.stan * 100) / 100,
+      cel: x.stan < 1.75 ? 2.0 : 3.0,
+      szansa: x.stan < 1.75 ? 30 : x.stan < 2.0 ? 50 : 65,
+      akcja: "Średnia roczna szacunkowa — finalna ocena będzie znana w czerwcu.",
+      nauczyciel: `N${i + 1}`,
+    }));
+  return all;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// HELPERS
 // ═══════════════════════════════════════════════════════════════════════
 
 function gradeColor(v) {
@@ -27,6 +87,7 @@ function gradeLabel(v) {
 }
 
 function subjColorClass(v) {
+  if (v == null) return { border: "subj--yellow", value: "subj__value--yellow" };
   if (v < 1.75) return { border: "", value: "subj__value--red" };
   if (v < 2.5) return { border: "subj--orange", value: "subj__value--orange" };
   return { border: "subj--yellow", value: "subj__value--yellow" };
@@ -46,7 +107,6 @@ function shortName(p) {
   return map[p] || p;
 }
 
-// Średnia ważona z listy ocen (każda ma {wartosc, waga})
 function srednia(oceny) {
   if (!oceny.length) return null;
   let sumW = 0, sumWV = 0;
@@ -57,10 +117,6 @@ function srednia(oceny) {
   return sumW > 0 ? sumWV / sumW : null;
 }
 
-// Jaka średnia z dodatkowej serii ocen daje docelową końcową?
-// obecnaSrednia = sumaWV / sumaW
-// nowa = (sumaWV + x * dodanaWaga) / (sumaW + dodanaWaga)
-// → x = (nowa * (sumaW + dodanaWaga) - sumaWV) / dodanaWaga
 function wymaganaSrednia(oceny, cel, dodanaWaga) {
   let sumW = 0, sumWV = 0;
   for (const o of oceny) {
@@ -71,7 +127,6 @@ function wymaganaSrednia(oceny, cel, dodanaWaga) {
   return (cel * (sumW + dodanaWaga) - sumWV) / dodanaWaga;
 }
 
-// Nowa średnia po dodaniu oceny
 function noweSrednie(oceny, nowaWartosc, nowaWaga) {
   let sumW = nowaWaga, sumWV = nowaWartosc * nowaWaga;
   for (const o of oceny) {
@@ -82,17 +137,139 @@ function noweSrednie(oceny, nowaWartosc, nowaWaga) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
+// META — wypełnij elementy z atrybutem data-meta
+// ═══════════════════════════════════════════════════════════════════════
+
+function fillMeta() {
+  document.querySelectorAll("[data-meta]").forEach(el => {
+    const key = el.dataset.meta;
+    if (META[key] != null) {
+      el.textContent = META[key] || "—";
+    }
+  });
+
+  // Dni do końca roku
+  const dni = Math.max(0, Math.round((META.dataKoniecRoku - META.dataDzis) / (1000*60*60*24)));
+  document.getElementById("dni-do-konca").textContent = dni;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SWITCHER
+// ═══════════════════════════════════════════════════════════════════════
+
+function initSwitcher() {
+  document.querySelectorAll(".mode-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.mode;
+      if (mode === STATE.mode) return;
+      STATE.mode = mode;
+      document.querySelectorAll(".mode-btn").forEach(b =>
+        b.classList.toggle("mode-btn--active", b.dataset.mode === mode));
+      onModeChange();
+    });
+  });
+}
+
+function onModeChange() {
+  const mode = STATE.mode;
+  const nazwa = mode === "s1" ? "Semestr I" : mode === "s2" ? "Semestr II" : "Rok (szacunek)";
+
+  // Update info bar
+  const infoText = mode === "s1"
+    ? "Dane semestru I (wrzesień - styczeń, zamknięty)"
+    : mode === "s2"
+    ? "Aktualne dane semestru II"
+    : "Średnia z obu semestrów (szacunek końcoworoczny)";
+  document.getElementById("mode-info").textContent = infoText;
+
+  // Tytuły sekcji
+  document.getElementById("sect2-title").textContent =
+    mode === "s1" ? "Semestr I — końcowe średnie" :
+    mode === "s2" ? "Gdzie jesteś teraz" :
+    "Rok — średnia z obu semestrów";
+
+  document.getElementById("sect2-sub").textContent =
+    mode === "s1" ? "Średnie z semestru I, posortowane od najgorszej."
+    : mode === "s2" ? "Aktualne średnie sem II, od najgorszej do najlepszej."
+    : "Wyliczona średnia (sem I + sem II) / 2 — symulacja oceny rocznej.";
+
+  document.getElementById("sect3-title").textContent =
+    mode === "s1" ? "Pięć przedmiotów problemowych w sem I" :
+    mode === "s2" ? "Pięć przedmiotów do ratowania" :
+    "Pięć najgorszych w skali rocznej";
+
+  // Pokaż/ukryj sekcje w zależności od trybu
+  document.getElementById("sect-calendar").classList.toggle("is-hidden", mode !== "s2");
+
+  // Re-render wszystkich dynamicznych
+  renderStats();
+  renderSem2Chart();
+  renderSubjects();
+  renderPriorities();
+  renderManifesto();
+
+  // Animuj
+  document.querySelectorAll("section").forEach(s => {
+    s.classList.remove("fade-in");
+    void s.offsetWidth; // force reflow
+    s.classList.add("fade-in");
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════════════════════════════════════
+
+function renderStats() {
+  const c = document.getElementById("stats");
+  const mode = STATE.mode;
+
+  // Średnia ogólna w trybie
+  const wszystkie = Object.keys(SREDNIE)
+    .map(p => getSrednia(p, mode))
+    .filter(v => v != null);
+  const srOgolna = wszystkie.length
+    ? wszystkie.reduce((a, b) => a + b, 0) / wszystkie.length
+    : 0;
+
+  const zagrozonych = wszystkie.filter(v => v < 2.5).length;
+  const nadchodzace = NADCHODZACE.length;
+
+  c.innerHTML = `
+    <div class="stat ${srOgolna < 2.5 ? 'stat--danger' : srOgolna < 3 ? 'stat--warning' : ''}">
+      <div class="stat__label">Średnia ogólna</div>
+      <div class="stat__value mono">${srOgolna.toFixed(2)}</div>
+      <div class="stat__sub">${wszystkie.length} przedmiotów</div>
+    </div>
+    <div class="stat ${zagrozonych > 0 ? 'stat--danger' : 'stat--good'}">
+      <div class="stat__label">Zagrożonych</div>
+      <div class="stat__value mono">${zagrozonych}</div>
+      <div class="stat__sub">średnia &lt; 2.5</div>
+    </div>
+    <div class="stat">
+      <div class="stat__label">Frekwencja</div>
+      <div class="stat__value mono">${FREKWENCJA.pctObecnosci}<span style="font-size:0.6em">%</span></div>
+      <div class="stat__sub">${FREKWENCJA.spoznienia} spóźnień</div>
+    </div>
+    <div class="stat ${mode === 's2' && nadchodzace > 0 ? 'stat--warning' : ''}">
+      <div class="stat__label">Sprawdziany</div>
+      <div class="stat__value mono">${mode === 's2' ? nadchodzace : '—'}</div>
+      <div class="stat__sub">${mode === 's2' ? 'nadchodzące' : 'tylko sem II'}</div>
+    </div>
+  `;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
 // CHART DEFAULTS
 // ═══════════════════════════════════════════════════════════════════════
 
 Chart.defaults.font.family = "-apple-system, BlinkMacSystemFont, system-ui";
 Chart.defaults.color = "#a1a1aa";
 
-// Tracking chartów żeby je zniszczyć przed re-renderem
 const chartInstances = {};
 
 // ═══════════════════════════════════════════════════════════════════════
-// §01 — TREND CHART
+// §01 TREND CHART (sem I → sem II, niezależne od switcha)
 // ═══════════════════════════════════════════════════════════════════════
 
 function renderTrendChart() {
@@ -145,11 +322,8 @@ function renderTrendChart() {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: "#0a0a0a",
-          borderColor: "#2a2a2a",
-          borderWidth: 1,
-          padding: 10,
-          titleFont: { size: 11 },
+          backgroundColor: "#0a0a0a", borderColor: "#2a2a2a", borderWidth: 1,
+          padding: 10, titleFont: { size: 11 },
           bodyFont: { family: "SF Mono, monospace", size: 11 },
           callbacks: {
             title: items => data[items[0].dataIndex].fullName,
@@ -183,14 +357,54 @@ function renderTrendChart() {
   });
 }
 
+function renderFacts() {
+  const data = Object.entries(SREDNIE)
+    .filter(([_, v]) => v[1] != null && v[2] != null)
+    .map(([p, v]) => ({ name: p, zmiana: v[2] - v[1], semI: v[1], semII: v[2] }))
+    .sort((a, b) => a.zmiana - b.zmiana);
+
+  const najgorszySpadek = data[0];
+  const najwiekszyWzrost = data[data.length - 1];
+
+  const c = document.getElementById("facts-container");
+  c.innerHTML = "";
+
+  if (najgorszySpadek && najgorszySpadek.zmiana < 0) {
+    c.insertAdjacentHTML("beforeend", `
+      <div class="fact-card fact-card--red">
+        <div class="fact-card__label">Największy spadek</div>
+        <div class="fact-card__value mono">${najgorszySpadek.zmiana > 0 ? "+" : ""}${najgorszySpadek.zmiana.toFixed(2)}</div>
+        <div class="fact-card__title">${shortName(najgorszySpadek.name)}</div>
+        <div class="fact-card__change mono">${najgorszySpadek.semI.toFixed(2)} → ${najgorszySpadek.semII.toFixed(2)}</div>
+        <div class="fact-card__desc">Najmocniejsze pogorszenie od stycznia. Warto sprawdzić co się zmieniło.</div>
+      </div>
+    `);
+  }
+
+  if (najwiekszyWzrost && najwiekszyWzrost.zmiana > 0) {
+    c.insertAdjacentHTML("beforeend", `
+      <div class="fact-card fact-card--green">
+        <div class="fact-card__label">Największy wzrost</div>
+        <div class="fact-card__value mono">+${najwiekszyWzrost.zmiana.toFixed(2)}</div>
+        <div class="fact-card__title">${shortName(najwiekszyWzrost.name)}</div>
+        <div class="fact-card__change mono">${najwiekszyWzrost.semI.toFixed(2)} → ${najwiekszyWzrost.semII.toFixed(2)}</div>
+        <div class="fact-card__desc">Dowód, że potrafisz — gdy się skupisz, idziesz w górę.</div>
+      </div>
+    `);
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════════
-// §02 — SEM II CHART
+// §02 RANKING
 // ═══════════════════════════════════════════════════════════════════════
 
 function renderSem2Chart() {
+  const mode = STATE.mode;
   const data = Object.entries(SREDNIE)
-    .filter(([_, v]) => v[2] != null)
-    .map(([p, v]) => ({ name: shortName(p), fullName: p, srednia: v[2] }))
+    .map(([p, _]) => ({
+      name: shortName(p), fullName: p, srednia: getSrednia(p, mode),
+    }))
+    .filter(d => d.srednia != null)
     .sort((a, b) => a.srednia - b.srednia);
 
   const canvas = document.getElementById("sem2-chart");
@@ -227,11 +441,8 @@ function renderSem2Chart() {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: "#0a0a0a",
-          borderColor: "#2a2a2a",
-          borderWidth: 1,
-          padding: 10,
-          titleFont: { size: 11 },
+          backgroundColor: "#0a0a0a", borderColor: "#2a2a2a", borderWidth: 1,
+          padding: 10, titleFont: { size: 11 },
           bodyFont: { family: "SF Mono, monospace", size: 11 },
           callbacks: {
             title: items => data[items[0].dataIndex].fullName,
@@ -239,7 +450,7 @@ function renderSem2Chart() {
           },
         },
       },
-      animation: { duration: 900, easing: "easeOutCubic" },
+      animation: { duration: 700, easing: "easeOutCubic" },
     },
     plugins: [
       {
@@ -282,35 +493,49 @@ function renderSem2Chart() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// §03 — SUBJECT CARDS (interaktywne: tabs, filtry, prognoza, symulator)
+// §03 SUBJECT CARDS — z tabami, filtrami, prognozą i symulatorem
 // ═══════════════════════════════════════════════════════════════════════
 
-// Stan per przedmiot - co jest zaznaczone
 const subjState = {};
 
-function initSubjectState(przedmiot) {
-  if (!subjState[przedmiot]) {
-    subjState[przedmiot] = {
+function initSubjectState(key) {
+  if (!subjState[key]) {
+    subjState[key] = {
       activeTab: "oceny",
-      filters: new Set(), // puste = pokaż wszystkie
+      filters: new Set(),
       prognoza: { cel: 3.0, waga: 10 },
       symulator: { grade: null, waga: 3 },
     };
   }
-  return subjState[przedmiot];
+  return subjState[key];
 }
 
 function renderSubjects() {
+  const mode = STATE.mode;
   const container = document.getElementById("subjects-container");
   container.innerHTML = "";
 
-  const kolejnosc = ["Matematyka", "Informatyka", "Chemia", "Język polski", "Biologia"];
+  const priorytety = getPriorytety(mode);
 
-  kolejnosc.forEach((przedmiot, idx) => {
-    const state = initSubjectState(przedmiot);
-    const oceny = OCENY_S2[przedmiot] || [];
+  if (mode === "rok") {
+    container.innerHTML = `
+      <div class="cal-empty">
+        Tryb "Rok" pokazuje uśrednione dane, bez kart cząstkowych.<br>
+        Przełącz na <strong>Sem I</strong> lub <strong>Sem II</strong> żeby zobaczyć szczegóły ocen.
+      </div>
+    `;
+    return;
+  }
+
+  priorytety.forEach((prio, idx) => {
+    const przedmiot = prio.przedmiot;
+    const stateKey = `${mode}_${przedmiot}`;
+    const state = initSubjectState(stateKey);
+
+    const oceny = getOceny(przedmiot, mode);
     const sredniaObecna = srednia(oceny);
-    const sredniaI = SREDNIE[przedmiot]?.[1];
+    const innySemestr = mode === "s1" ? 2 : 1;
+    const sredniaInny = SREDNIE[przedmiot]?.[innySemestr];
     const klasy = subjColorClass(sredniaObecna);
     const kategorie = [...new Set(oceny.map(o => o.kategoria).filter(Boolean))];
 
@@ -318,28 +543,34 @@ function renderSubjects() {
     card.className = `subj ${klasy.border}`;
     card.dataset.przedmiot = przedmiot;
 
-    const arrow = sredniaObecna < sredniaI ? "↓" : "↑";
-    const arrowClass = sredniaObecna < sredniaI ? "arrow-down" : "arrow-up";
+    let trendInfo = "";
+    if (sredniaInny != null && sredniaObecna != null) {
+      const arrow = sredniaObecna < sredniaInny ? "↓" : "↑";
+      const arrowClass = sredniaObecna < sredniaInny ? "arrow-down" : "arrow-up";
+      const labelOther = mode === "s1" ? "Sem II" : "Sem I";
+      trendInfo = `${labelOther}: ${sredniaInny.toFixed(2)} <span class="${arrowClass}">${arrow}</span> aktualnie: ${sredniaObecna.toFixed(2)}`;
+    } else {
+      trendInfo = sredniaObecna != null ? `Średnia: ${sredniaObecna.toFixed(2)}` : "—";
+    }
+
+    const chartId = `chart-${mode}-${idx}`;
 
     card.innerHTML = `
       <div class="subj__top">
         <div class="subj__info">
           <div class="subj__grade-label">${gradeLabel(sredniaObecna)}</div>
           <div class="subj__name">${przedmiot}</div>
-          <div class="subj__trend mono">
-            Sem I: ${sredniaI.toFixed(2)} <span class="${arrowClass}">${arrow}</span> Sem II: ${sredniaObecna.toFixed(2)}
-          </div>
+          <div class="subj__trend mono">${trendInfo}</div>
         </div>
-        <div class="subj__value mono ${klasy.value}" data-srednia>${sredniaObecna.toFixed(2)}</div>
+        <div class="subj__value mono ${klasy.value}">${sredniaObecna != null ? sredniaObecna.toFixed(2) : "—"}</div>
       </div>
 
-      <div class="subj__tabs" role="tablist">
+      <div class="subj__tabs">
         <button class="subj__tab ${state.activeTab === 'oceny' ? 'subj__tab--active' : ''}" data-tab="oceny">Oceny</button>
         <button class="subj__tab ${state.activeTab === 'wykres' ? 'subj__tab--active' : ''}" data-tab="wykres">Wykres</button>
         <button class="subj__tab ${state.activeTab === 'prognoza' ? 'subj__tab--active' : ''}" data-tab="prognoza">Prognoza</button>
       </div>
 
-      <!-- TAB: Oceny -->
       <div class="subj__tab-content ${state.activeTab === 'oceny' ? 'subj__tab-content--active' : ''}" data-tab-content="oceny">
         ${kategorie.length > 1 ? `
           <div class="subj__filters">
@@ -365,14 +596,12 @@ function renderSubjects() {
         </div>
       </div>
 
-      <!-- TAB: Wykres -->
       <div class="subj__tab-content ${state.activeTab === 'wykres' ? 'subj__tab-content--active' : ''}" data-tab-content="wykres">
         <div class="subj__chart">
-          <canvas id="chart-${idx}"></canvas>
+          <canvas id="${chartId}"></canvas>
         </div>
       </div>
 
-      <!-- TAB: Prognoza -->
       <div class="subj__tab-content ${state.activeTab === 'prognoza' ? 'subj__tab-content--active' : ''}" data-tab-content="prognoza">
         ${renderPrognoza(przedmiot, oceny, sredniaObecna, state)}
       </div>
@@ -380,12 +609,10 @@ function renderSubjects() {
 
     container.appendChild(card);
 
-    // Attach event listeners
-    attachSubjectEvents(card, przedmiot, oceny, idx);
+    attachSubjectEvents(card, przedmiot, oceny, idx, mode);
 
-    // Renderuj wykres od razu jeśli tab aktywny
     if (state.activeTab === "wykres") {
-      setTimeout(() => renderSubjectChart(idx, oceny, sredniaObecna), 50);
+      setTimeout(() => renderSubjectChart(chartId, oceny, sredniaObecna), 50);
     }
   });
 }
@@ -406,7 +633,6 @@ function renderPrognoza(przedmiot, oceny, sredniaObecna, state) {
     : wymagana > 3 ? "Realne — przeciętnie trójki i czwórki."
     : "Łatwe — jeden lub dwa dobre wyniki wystarczą.";
 
-  // Symulator
   const simGrade = state.symulator.grade;
   const simWaga = state.symulator.waga;
   let simResult = "";
@@ -476,10 +702,11 @@ function renderPrognoza(przedmiot, oceny, sredniaObecna, state) {
   `;
 }
 
-function attachSubjectEvents(card, przedmiot, oceny, idx) {
-  const state = subjState[przedmiot];
+function attachSubjectEvents(card, przedmiot, oceny, idx, mode) {
+  const stateKey = `${mode}_${przedmiot}`;
+  const state = subjState[stateKey];
+  const chartId = `chart-${mode}-${idx}`;
 
-  // Tabs
   card.querySelectorAll(".subj__tab").forEach(tab => {
     tab.addEventListener("click", () => {
       state.activeTab = tab.dataset.tab;
@@ -488,14 +715,12 @@ function attachSubjectEvents(card, przedmiot, oceny, idx) {
       card.querySelectorAll(".subj__tab-content").forEach(c =>
         c.classList.toggle("subj__tab-content--active", c.dataset.tabContent === state.activeTab));
 
-      // Renderuj wykres przy pierwszym pokazaniu
-      if (state.activeTab === "wykres" && !chartInstances[`subj-${idx}`]) {
-        setTimeout(() => renderSubjectChart(idx, oceny, srednia(oceny)), 50);
+      if (state.activeTab === "wykres" && !chartInstances[chartId]) {
+        setTimeout(() => renderSubjectChart(chartId, oceny, srednia(oceny)), 50);
       }
     });
   });
 
-  // Filters
   card.querySelectorAll(".subj__filter").forEach(filter => {
     filter.addEventListener("click", () => {
       const val = filter.dataset.filter;
@@ -505,31 +730,28 @@ function attachSubjectEvents(card, przedmiot, oceny, idx) {
         if (state.filters.has(val)) state.filters.delete(val);
         else state.filters.add(val);
       }
-      updateFilters(card, przedmiot, oceny);
+      updateFilters(card, oceny, state);
     });
   });
 
-  // Prognoza — slider celu
   const celSlider = card.querySelector("[data-cel-slider]");
   if (celSlider) {
     celSlider.addEventListener("input", () => {
       state.prognoza.cel = parseFloat(celSlider.value);
       card.querySelector("[data-cel-label]").textContent = state.prognoza.cel.toFixed(1);
-      updatePrognoza(card, oceny);
+      updatePrognoza(card, oceny, state);
     });
   }
 
-  // Prognoza — slider wagi
   const wagaSlider = card.querySelector("[data-waga-slider]");
   if (wagaSlider) {
     wagaSlider.addEventListener("input", () => {
       state.prognoza.waga = parseInt(wagaSlider.value);
       card.querySelector("[data-waga-label]").textContent = state.prognoza.waga;
-      updatePrognoza(card, oceny);
+      updatePrognoza(card, oceny, state);
     });
   }
 
-  // Symulator — klik oceny
   card.querySelectorAll("[data-sim-grade]").forEach(btn => {
     btn.addEventListener("click", () => {
       const g = parseInt(btn.dataset.simGrade);
@@ -537,23 +759,21 @@ function attachSubjectEvents(card, przedmiot, oceny, idx) {
       card.querySelectorAll("[data-sim-grade]").forEach(b => {
         b.classList.toggle("sim__grade--active", parseInt(b.dataset.simGrade) === state.symulator.grade);
       });
-      updateSymulator(card, oceny, przedmiot);
+      updateSymulator(card, oceny, state);
     });
   });
 
-  // Symulator — slider wagi
   const simWagaSlider = card.querySelector("[data-sim-waga]");
   if (simWagaSlider) {
     simWagaSlider.addEventListener("input", () => {
       state.symulator.waga = parseInt(simWagaSlider.value);
       card.querySelector("[data-sim-waga-label]").textContent = state.symulator.waga;
-      updateSymulator(card, oceny, przedmiot);
+      updateSymulator(card, oceny, state);
     });
   }
 }
 
-function updateFilters(card, przedmiot, oceny) {
-  const state = subjState[przedmiot];
+function updateFilters(card, oceny, state) {
   card.querySelectorAll(".subj__filter").forEach(f => {
     if (f.dataset.filter === "_all") {
       f.classList.toggle("subj__filter--active", state.filters.size === 0);
@@ -568,16 +788,10 @@ function updateFilters(card, przedmiot, oceny) {
   });
 }
 
-function updatePrognoza(card, oceny) {
-  const przedmiot = card.dataset.przedmiot;
-  const state = subjState[przedmiot];
+function updatePrognoza(card, oceny, state) {
   const wymagana = wymaganaSrednia(oceny, state.prognoza.cel, state.prognoza.waga);
-
   const status = wymagana == null || wymagana > 6 ? "bad"
-    : wymagana > 5 ? "bad"
-    : wymagana > 4 ? "warn"
-    : "ok";
-
+    : wymagana > 5 ? "bad" : wymagana > 4 ? "warn" : "ok";
   const opis = wymagana > 6 ? "Niemożliwe — nawet same szóstki nie wystarczą."
     : wymagana > 5 ? "Bardzo trudne — potrzeba głównie piątek i szóstek."
     : wymagana > 4 ? "Trudne ale wykonalne — przeciętnie czwórki z plusem."
@@ -594,8 +808,7 @@ function updatePrognoza(card, oceny) {
   `;
 }
 
-function updateSymulator(card, oceny, przedmiot) {
-  const state = subjState[przedmiot];
+function updateSymulator(card, oceny, state) {
   const sredniaObecna = srednia(oceny);
   const resBox = card.querySelector(".sim__result");
 
@@ -621,12 +834,12 @@ function updateSymulator(card, oceny, przedmiot) {
   `;
 }
 
-function renderSubjectChart(idx, oceny, sredniaObecna) {
-  const canvas = document.getElementById(`chart-${idx}`);
+function renderSubjectChart(chartId, oceny, sredniaObecna) {
+  const canvas = document.getElementById(chartId);
   if (!canvas) return;
-  if (chartInstances[`subj-${idx}`]) chartInstances[`subj-${idx}`].destroy();
+  if (chartInstances[chartId]) chartInstances[chartId].destroy();
 
-  chartInstances[`subj-${idx}`] = new Chart(canvas, {
+  chartInstances[chartId] = new Chart(canvas, {
     type: "line",
     data: {
       labels: oceny.map(o => o.data.slice(5)),
@@ -662,11 +875,8 @@ function renderSubjectChart(idx, oceny, sredniaObecna) {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: "#0a0a0a",
-          borderColor: "#2a2a2a",
-          borderWidth: 1,
-          padding: 8,
-          titleFont: { size: 10 },
+          backgroundColor: "#0a0a0a", borderColor: "#2a2a2a", borderWidth: 1,
+          padding: 8, titleFont: { size: 10 },
           bodyFont: { family: "SF Mono, monospace", size: 10 },
           callbacks: {
             title: items => oceny[items[0].dataIndex].data,
@@ -698,14 +908,21 @@ function renderSubjectChart(idx, oceny, sredniaObecna) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// §04 — PRIORITIES
+// §04 PRIORITIES
 // ═══════════════════════════════════════════════════════════════════════
 
 function renderPriorities() {
   const c = document.getElementById("priorities-container");
   c.innerHTML = "";
 
-  PRIORYTETY.forEach(p => {
+  const priorytety = getPriorytety(STATE.mode);
+
+  if (priorytety.length === 0) {
+    c.innerHTML = `<div class="cal-empty">Brak przedmiotów zagrożonych w tym trybie.</div>`;
+    return;
+  }
+
+  priorytety.forEach(p => {
     const szansaColor = p.szansa < 40 ? "#ef4444"
       : p.szansa < 60 ? "#f97316"
       : p.szansa < 75 ? "#eab308" : "#22c55e";
@@ -742,12 +959,17 @@ function renderPriorities() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// §05 — CALENDAR
+// §05 CALENDAR (tylko sem II)
 // ═══════════════════════════════════════════════════════════════════════
 
 function renderCalendar() {
   const c = document.getElementById("calendar-container");
   c.innerHTML = "";
+
+  if (NADCHODZACE.length === 0) {
+    c.innerHTML = `<div class="cal-empty">Brak nadchodzących sprawdzianów w danych.</div>`;
+    return;
+  }
 
   NADCHODZACE.forEach(s => {
     const d = new Date(s.data);
@@ -767,17 +989,101 @@ function renderCalendar() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// RENDER
+// §06 FREQUENCY
 // ═══════════════════════════════════════════════════════════════════════
 
-function render() {
-  renderTrendChart();
-  renderSem2Chart();
-  renderSubjects();
-  renderPriorities();
-  renderCalendar();
+function renderFrequency() {
+  const c = document.getElementById("freq-stats");
+  c.innerHTML = `
+    <div class="freq-stat freq-stat--good">
+      <div class="freq-stat__label">Obecności</div>
+      <div class="freq-stat__value mono">${FREKWENCJA.obecnosci}</div>
+      <div class="freq-stat__sub">${FREKWENCJA.pctObecnosci}%</div>
+    </div>
+    <div class="freq-stat freq-stat--warn">
+      <div class="freq-stat__label">Spóźnień</div>
+      <div class="freq-stat__value mono">${FREKWENCJA.spoznienia}</div>
+      <div class="freq-stat__sub">${FREKWENCJA.pctSpoznien}%</div>
+    </div>
+    <div class="freq-stat">
+      <div class="freq-stat__label">Nieob.</div>
+      <div class="freq-stat__value mono">${FREKWENCJA.nieobecnosci}</div>
+      <div class="freq-stat__sub">${FREKWENCJA.pctNieobecnosci}%</div>
+    </div>
+  `;
+
+  document.getElementById("freq-comment-text").innerHTML = `
+    Prawie nie opuszczasz lekcji — to dobre. Ale <strong>${FREKWENCJA.spoznienia} spóźnień</strong>
+    to też informacja dla nauczycieli. Dobra wiadomość: to <em>najłatwiejsza rzecz do naprawienia</em> —
+    kwestia wyjścia z domu 10 minut wcześniej.
+  `;
 }
 
-// Init — app.js jest ładowany przez gate dopiero po poprawnym haśle,
-// więc możemy od razu renderować. Data.js już załadowane (ładowane przed app.js).
-render();
+// ═══════════════════════════════════════════════════════════════════════
+// §07 MANIFESTO — dynamiczne na podstawie trybu
+// ═══════════════════════════════════════════════════════════════════════
+
+function renderManifesto() {
+  const mode = STATE.mode;
+
+  // Diagnoza — ile zagrożonych w tym trybie
+  const wszystkie = Object.keys(SREDNIE)
+    .map(p => ({ p, v: getSrednia(p, mode) }))
+    .filter(x => x.v != null);
+  const zagrozone = wszystkie.filter(x => x.v < 2.5).length;
+  const dst = wszystkie.filter(x => x.v >= 2.5 && x.v < 3.5).length;
+
+  let diagnoza;
+  if (mode === "s1") {
+    diagnoza = `Sem I już zamknięty. Średnich poniżej 2.5: <strong>${zagrozone}</strong>. To historia, ale pokazuje skąd przyszedł obecny stan.`;
+  } else if (mode === "s2") {
+    diagnoza = `Aktualnie <strong>${zagrozone}</strong> przedmiotów zagrożonych (śr. &lt; 2.5). Każdy do uratowania ma swoją kartę z prognozą.`;
+  } else {
+    diagnoza = `Symulacja roczna: <strong>${zagrozone}</strong> przedmiotów zagrożonych, <strong>${dst}</strong> dostatecznych. Finalne oceny w czerwcu mogą wyglądać inaczej.`;
+  }
+
+  // Co działa — top przedmioty
+  const najlepsze = wszystkie
+    .filter(x => x.v >= 4.0)
+    .sort((a, b) => b.v - a.v)
+    .slice(0, 3);
+
+  let coDziala;
+  if (najlepsze.length === 0) {
+    coDziala = "W tym trybie żaden przedmiot nie ma średniej powyżej 4.0.";
+  } else {
+    const lista = najlepsze.map(x => `${shortName(x.p)} (${x.v.toFixed(2)})`).join(", ");
+    coDziala = `Mocne przedmioty: ${lista}. Tu się skupiasz i dajesz radę — to dowód że potrafisz.`;
+  }
+
+  // Najbliższe dni
+  let blizkie;
+  if (mode === "s2") {
+    const dni = Math.max(0, Math.round((META.dataKoniecRoku - META.dataDzis) / (1000*60*60*24)));
+    blizkie = `Do końca roku <strong>${dni} dni</strong>. Otwórz kartę przedmiotu, kliknij <em>Prognoza</em> — zobacz ile potrzebujesz.`;
+  } else if (mode === "s1") {
+    blizkie = `Sem I to przeszłość — nie da się już zmienić ocen. Ale dobre lekcje: gdzie była waga > 5, tam każda zła ocena ważyła krwią. Sem II ma podobne wagi.`;
+  } else {
+    blizkie = `Tryb "Rok" jest szacunkiem. Faktyczne oceny roczne ustala nauczyciel pod koniec czerwca — średnia jest wskazówką, nie wyrokiem.`;
+  }
+
+  document.getElementById("manifesto-1").innerHTML = diagnoza;
+  document.getElementById("manifesto-2").innerHTML = coDziala;
+  document.getElementById("manifesto-3").innerHTML = blizkie;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════════════
+
+function init() {
+  fillMeta();
+  initSwitcher();
+  renderTrendChart();
+  renderFacts();
+  renderFrequency();  // statyczne, raz
+  renderCalendar();   // statyczne, raz — nadchodzące sprawdziany niezależne od trybu
+  onModeChange();     // wywoła wszystkie reagujące na tryb
+}
+
+init();
